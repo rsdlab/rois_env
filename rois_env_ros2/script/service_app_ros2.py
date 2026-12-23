@@ -8,9 +8,13 @@ import time
 import math
 import yaml
 import os
+import sys
+from pathlib import Path
+import xml.etree.ElementTree as ET
 
 from rois_env_ros2.srv import (
     SystemInterface,
+    GetProfile,
     BindAny,
     Release,
     Subscribe,
@@ -35,6 +39,32 @@ from rois_env_ros2.srv import (
 from rois_env_ros2.msg import Completed, Notifyevent
 
 
+# Condition共通モジュールを同じcolconワークスペースから読み込む（暫定対応）
+for workspace in Path(__file__).resolve().parents:
+    condition_dir = workspace / "src" / "common_hri" / "common_hri_ros2" / "script"
+    if (
+        (condition_dir / "condition_generator.py").is_file()
+        and (condition_dir / "condition_properties.py").is_file()
+    ):
+        sys.path.insert(0, str(condition_dir))
+        break
+else:
+    raise ImportError(
+        "Conditionモジュールが見つかりません。"
+        "同じcolconワークスペースの"
+        "src/common_hri/common_hri_ros2/scriptを確認してください。"
+    )
+
+from condition_generator import (
+    create_condition,
+    component_condition,
+    equal,
+    generate_condition_xml,
+    AND,
+)
+from condition_properties import validate_condition_properties
+
+
 class ROIS_METHOD:
   def __init__(self):
 
@@ -44,6 +74,8 @@ class ROIS_METHOD:
     self.connect_client.wait_for_service()
 
     self.disconnect_client = self.node.create_client(SystemInterface, '/disconnect')
+
+    self.get_profile_client = self.node.create_client(GetProfile, '/get_profile')
 
     self.bind_client = self.node.create_client(BindAny, '/bind_any')
     self.bind_client.wait_for_service()
@@ -111,6 +143,25 @@ class ROIS_METHOD:
     else:
       return "retry"
 
+
+  # 指定された条件を満たすEngine Profileを取得
+  def get_profile(self, condition=None):
+    validate_condition_properties("get_profile", condition)
+
+    request = GetProfile.Request()
+    request.condition = generate_condition_xml(condition)
+
+    # 送信する条件を表示
+    print("\n--- get_profile Condition ---")
+    if request.condition:
+      root = ET.fromstring(request.condition)
+      ET.indent(root, space="    ")
+      print(ET.tostring(root, encoding="unicode"))
+    else:
+      print("条件なし")
+    print("-----------------------------\n")
+
+    return self._call(self.get_profile_client, request)
 
   def bind_any(self,component_ref):
     request = BindAny.Request()
@@ -802,7 +853,7 @@ if __name__ == '__main__':
   try:
     rois = ROIS_METHOD()
 
-    user_input = input("選択してください: A.シナリオ,  B.デフォルト >>> ")
+    user_input = input("選択してください: A.シナリオ,  B.デフォルト,  C.Engine Profile取得 >>> ")  # 検証のための暫定対応
     print(user_input)
 
     if user_input == "A" or user_input == "a":
@@ -815,6 +866,42 @@ if __name__ == '__main__':
 
     elif user_input == "B" or user_input == "b":
       main()
+
+    elif user_input == "C" or user_input == "c":
+      # 現段階では条件なし
+      required_components = []
+      # required_components = ["Move", "Leave"]
+      print(f"要求コンポーネント: {required_components}")
+
+      condition = None
+      if required_components:
+        condition = create_condition(
+          types=["EngineProfile"],
+          components=[
+            component_condition(equal("Name", name))
+            for name in required_components
+          ],
+        )
+        # condition = create_condition(
+        #     types=["EngineProfile"],
+        #     selection=AND(
+        #         equal("Name", "Move"),
+        #         equal("Status", "READY")
+        #     )
+        # )
+
+      # 既存のA/Bのシナリオとは独立して任意にProfileを取得する
+      connect_result = rois.connect("connect")
+      if connect_result == "OK":
+        try:
+          response = rois.get_profile(condition)
+          print(f"get_profile: {response.returncode_t}")
+          if response.returncode_t == "OK":
+            print(response.profile)
+        finally:
+          rois.disconnect("disconnect")
+      else:
+        print(f"connect failed: {connect_result}")
 
     else:
       print("finish")
