@@ -131,7 +131,7 @@ class ROIS_METHOD:
 
 
   def disconnect(self, connect):
-    print("connect_engine")
+    print("disconnect_engine")
 
     request = SystemInterface.Request()
     request.connect = connect
