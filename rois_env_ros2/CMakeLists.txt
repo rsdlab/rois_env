@@ -26,6 +26,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/Decision.srv"
   "srv/Detection.srv"
   "srv/Execute.srv"
+  "srv/GetProfile.srv"
   "srv/GetCommandResult.srv"
   "srv/GetEventDetail.srv"
   "srv/GetEventDetailPersonDetected.srv"
